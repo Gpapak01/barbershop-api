@@ -1,0 +1,3746 @@
+{
+  "info": {
+    "name": "Barbershop API",
+    "description": "Run the full collection in order against the isolated local demo database. It creates temporary services and appointments, checks permissions and booking rules, then removes the test records. Do not run multiple iterations concurrently.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test(\"Response contains no passwords or BCrypt hashes\", function () {",
+          "    pm.expect(pm.response.text()).not.to.match(/\"password\"\\s*:|\\$2[aby]\\$/i);",
+          "});",
+          "if (pm.response.code === 204) {",
+          "    pm.test(\"204 has an empty body\", function () { pm.expect(pm.response.text()).to.eql(\"\"); });",
+          "}",
+          "if (pm.response.code === 401) {",
+          "    pm.test(\"401 includes Basic authentication challenge\", function () {",
+          "        pm.expect(pm.response.headers.get(\"WWW-Authenticate\")).to.match(/^Basic/);",
+          "    });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Authentication",
+      "item": [
+        {
+          "name": "AUTH-01 Missing credentials returns 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{baseUrl}}/api/me"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Start a fresh full run. Run Cleanup first if an earlier run was interrupted.",
+                  "pm.collectionVariables.unset(\"runTag\");",
+                  "pm.collectionVariables.unset(\"bookingDay\");",
+                  "pm.collectionVariables.unset(\"guest1Id\");",
+                  "pm.collectionVariables.unset(\"guest2Id\");",
+                  "pm.collectionVariables.unset(\"initialServices\");",
+                  "pm.collectionVariables.unset(\"initialAppointments\");",
+                  "pm.collectionVariables.unset(\"crudServiceId\");",
+                  "pm.collectionVariables.unset(\"serviceId\");",
+                  "pm.collectionVariables.unset(\"inactiveServiceId\");",
+                  "pm.collectionVariables.unset(\"crudAppointmentId\");",
+                  "pm.collectionVariables.unset(\"guest1AppointmentId\");",
+                  "pm.collectionVariables.unset(\"guest2AppointmentId\");",
+                  "pm.collectionVariables.unset(\"adminAppointmentId\");",
+                  "pm.collectionVariables.set(\"runTag\", \"Postman \" + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 401\", function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-02 Wrong password returns 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "deliberately-invalid-demo-password",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 401\", function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-03 admin identity is returned safely",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "pm.test(\"Exact username and role\", function () { ",
+                  "      const current = pm.response.json();",
+                  "      pm.expect(Object.keys(current).sort()).to.eql([\"role\",\"username\"]);",
+                  "      pm.expect(current.username).to.eql(pm.environment.get(\"adminUsername\"));",
+                  "      pm.expect(current.role).to.eql(\"ADMIN\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-04 guest1 identity is returned safely",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "pm.test(\"Exact username and role\", function () { ",
+                  "      const current = pm.response.json();",
+                  "      pm.expect(Object.keys(current).sort()).to.eql([\"role\",\"username\"]);",
+                  "      pm.expect(current.username).to.eql(pm.environment.get(\"guest1Username\"));",
+                  "      pm.expect(current.role).to.eql(\"GUEST\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-05 guest2 identity is returned safely",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest2Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest2Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "pm.test(\"Exact username and role\", function () { ",
+                  "      const current = pm.response.json();",
+                  "      pm.expect(Object.keys(current).sort()).to.eql([\"role\",\"username\"]);",
+                  "      pm.expect(current.username).to.eql(pm.environment.get(\"guest2Username\"));",
+                  "      pm.expect(current.role).to.eql(\"GUEST\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AUTH-06 Admin reads initial appointments and selects a free future day",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const initial = pm.response.json();",
+                  "pm.test(\"Initial collection is an array containing both demonstration guests\", function () { ",
+                  "  pm.expect(initial).to.be.an(\"array\");",
+                  "  [\"guest1\", \"guest2\"].forEach(function (role) {",
+                  "    const owned = initial.find(function (row) { return row.user.username === pm.environment.get(role + \"Username\"); });",
+                  "    pm.expect(owned, role + \" seed appointment\").to.exist;",
+                  "    pm.collectionVariables.set(role + \"Id\", String(owned.user.id));",
+                  "  }); });",
+                  "pm.collectionVariables.set(\"initialAppointments\", JSON.stringify(initial.sort(function (a,b) { return a.id-b.id; })));",
+                  "const future = new Date();",
+                  "future.setUTCDate(future.getUTCDate() + 14);",
+                  "let day = future.toISOString().slice(0,10);",
+                  "while (initial.some(function (row) { return row.appointmentDateTime.slice(0,10) === day; })) {",
+                  "  future.setUTCDate(future.getUTCDate() + 1);",
+                  "  day = future.toISOString().slice(0,10);",
+                  "}",
+                  "pm.collectionVariables.set(\"bookingDay\", day);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - Services - CRUD",
+      "item": [
+        {
+          "name": "A-00 Record initial services",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const rows = pm.response.json();",
+                  "pm.test(\"Initial services are the active seeded data\", function () { pm.expect(rows).to.be.an(\"array\").and.not.empty; rows.forEach(function (row) { pm.expect(row.active).to.eql(true); }); });",
+                  "pm.collectionVariables.set(\"initialServices\", JSON.stringify(rows.sort(function (x,y) { return x.id-y.id; })));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A-01 Create service; active defaults true",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{runTag}} CRUD\",\n  \"description\": \"Temporary collection service\",\n  \"price\": 10.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201\", function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) {",
+                  "pm.collectionVariables.set(\"crudServiceId\", String(pm.response.json().id));",
+                  "pm.test(\"Generated ID is positive\", function () { pm.expect(pm.response.json().id).to.be.a(\"number\").and.above(0); });",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected service fields\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"crudServiceId\")));",
+                  "    pm.expect(saved.name).to.eql(pm.collectionVariables.get(\"runTag\") + \" CRUD\");",
+                  "    pm.expect(saved.price).to.eql(10.5);",
+                  "    pm.expect(saved.active).to.eql(true);",
+                  "    pm.expect(saved.description).to.eql(\"Temporary collection service\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A-02 GET verifies service creation persisted",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{crudServiceId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected service fields\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"crudServiceId\")));",
+                  "    pm.expect(saved.name).to.eql(pm.collectionVariables.get(\"runTag\") + \" CRUD\");",
+                  "    pm.expect(saved.price).to.eql(10.5);",
+                  "    pm.expect(saved.active).to.eql(true);",
+                  "    pm.expect(saved.description).to.eql(\"Temporary collection service\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A-03 Update service",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{crudServiceId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{runTag}} Updated CRUD\",\n  \"description\": \"Temporary collection service\",\n  \"price\": 12.25,\n  \"active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected service fields\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"crudServiceId\")));",
+                  "    pm.expect(saved.name).to.eql(pm.collectionVariables.get(\"runTag\") + \" Updated CRUD\");",
+                  "    pm.expect(saved.price).to.eql(12.25);",
+                  "    pm.expect(saved.active).to.eql(false);",
+                  "    pm.expect(saved.description).to.eql(\"Temporary collection service\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A-04 GET verifies service update persisted",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest2Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest2Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{crudServiceId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected service fields\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"crudServiceId\")));",
+                  "    pm.expect(saved.name).to.eql(pm.collectionVariables.get(\"runTag\") + \" Updated CRUD\");",
+                  "    pm.expect(saved.price).to.eql(12.25);",
+                  "    pm.expect(saved.active).to.eql(false);",
+                  "    pm.expect(saved.description).to.eql(\"Temporary collection service\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A-05 Delete unreferenced service",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{crudServiceId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 204\", function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A-06 Deleted service returns 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{crudServiceId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404\", function () { pm.response.to.have.status(404); });",
+                  "if (pm.response.code === 404) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Service not found\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A-07 Create shared active service fixture",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{runTag}} Main\",\n  \"description\": \"Temporary collection service\",\n  \"price\": 20,\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201\", function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) {",
+                  "pm.collectionVariables.set(\"serviceId\", String(pm.response.json().id));",
+                  "pm.test(\"Generated ID is positive\", function () { pm.expect(pm.response.json().id).to.be.a(\"number\").and.above(0); });",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected service fields\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.name).to.eql(pm.collectionVariables.get(\"runTag\") + \" Main\");",
+                  "    pm.expect(saved.price).to.eql(20);",
+                  "    pm.expect(saved.active).to.eql(true);",
+                  "    pm.expect(saved.description).to.eql(\"Temporary collection service\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 - Appointments - CRUD",
+      "item": [
+        {
+          "name": "B-01 Guest1 creates own appointment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T10:00:00\",\n  \"notes\": \"Temporary collection booking\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201\", function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) {",
+                  "pm.collectionVariables.set(\"crudAppointmentId\", String(pm.response.json().id));",
+                  "pm.test(\"Generated ID is positive\", function () { pm.expect(pm.response.json().id).to.be.a(\"number\").and.above(0); });",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected appointment fields and unchanged identity\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"crudAppointmentId\")));",
+                  "    pm.expect(saved.user.username).to.eql(pm.environment.get(\"guest1Username\"));",
+                  "    pm.expect(saved.user.id).to.eql(Number(pm.collectionVariables.get(\"guest1Id\")));",
+                  "    pm.expect(saved.service.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.appointmentDateTime).to.eql(pm.collectionVariables.get(\"bookingDay\") + \"T10:00:00\");",
+                  "    pm.expect(saved.notes).to.eql(\"Temporary collection booking\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B-02 GET verifies appointment creation persisted",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{crudAppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected appointment fields and unchanged identity\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"crudAppointmentId\")));",
+                  "    pm.expect(saved.user.username).to.eql(pm.environment.get(\"guest1Username\"));",
+                  "    pm.expect(saved.user.id).to.eql(Number(pm.collectionVariables.get(\"guest1Id\")));",
+                  "    pm.expect(saved.service.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.appointmentDateTime).to.eql(pm.collectionVariables.get(\"bookingDay\") + \"T10:00:00\");",
+                  "    pm.expect(saved.notes).to.eql(\"Temporary collection booking\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B-03 Guest1 updates own appointment",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{crudAppointmentId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T11:00:00\",\n  \"notes\": \"Updated collection booking\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected appointment fields and unchanged identity\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"crudAppointmentId\")));",
+                  "    pm.expect(saved.user.username).to.eql(pm.environment.get(\"guest1Username\"));",
+                  "    pm.expect(saved.user.id).to.eql(Number(pm.collectionVariables.get(\"guest1Id\")));",
+                  "    pm.expect(saved.service.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.appointmentDateTime).to.eql(pm.collectionVariables.get(\"bookingDay\") + \"T11:00:00\");",
+                  "    pm.expect(saved.notes).to.eql(\"Updated collection booking\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B-04 GET verifies appointment update persisted",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{crudAppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected appointment fields and unchanged identity\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"crudAppointmentId\")));",
+                  "    pm.expect(saved.user.username).to.eql(pm.environment.get(\"guest1Username\"));",
+                  "    pm.expect(saved.user.id).to.eql(Number(pm.collectionVariables.get(\"guest1Id\")));",
+                  "    pm.expect(saved.service.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.appointmentDateTime).to.eql(pm.collectionVariables.get(\"bookingDay\") + \"T11:00:00\");",
+                  "    pm.expect(saved.notes).to.eql(\"Updated collection booking\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B-05 Guest1 deletes own appointment",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{crudAppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 204\", function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B-06 Deleted appointment returns 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{crudAppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404\", function () { pm.response.to.have.status(404); });",
+                  "if (pm.response.code === 404) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Appointment not found\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B-07 Rebook released slot for guest1",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T10:00:00\",\n  \"notes\": \"Temporary collection booking\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201\", function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) {",
+                  "pm.collectionVariables.set(\"guest1AppointmentId\", String(pm.response.json().id));",
+                  "pm.test(\"Generated ID is positive\", function () { pm.expect(pm.response.json().id).to.be.a(\"number\").and.above(0); });",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected appointment fields and unchanged identity\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"guest1AppointmentId\")));",
+                  "    pm.expect(saved.user.username).to.eql(pm.environment.get(\"guest1Username\"));",
+                  "    pm.expect(saved.user.id).to.eql(Number(pm.collectionVariables.get(\"guest1Id\")));",
+                  "    pm.expect(saved.service.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.appointmentDateTime).to.eql(pm.collectionVariables.get(\"bookingDay\") + \"T10:00:00\");",
+                  "    pm.expect(saved.notes).to.eql(\"Temporary collection booking\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B-08 Guest2 creates own appointment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest2Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest2Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T12:00:00\",\n  \"notes\": \"Temporary collection booking\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201\", function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) {",
+                  "pm.collectionVariables.set(\"guest2AppointmentId\", String(pm.response.json().id));",
+                  "pm.test(\"Generated ID is positive\", function () { pm.expect(pm.response.json().id).to.be.a(\"number\").and.above(0); });",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected appointment fields and unchanged identity\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"guest2AppointmentId\")));",
+                  "    pm.expect(saved.user.username).to.eql(pm.environment.get(\"guest2Username\"));",
+                  "    pm.expect(saved.user.id).to.eql(Number(pm.collectionVariables.get(\"guest2Id\")));",
+                  "    pm.expect(saved.service.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.appointmentDateTime).to.eql(pm.collectionVariables.get(\"bookingDay\") + \"T12:00:00\");",
+                  "    pm.expect(saved.notes).to.eql(\"Temporary collection booking\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B-09 Admin creates an appointment for guest2",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T14:00:00\",\n  \"notes\": \"Temporary collection booking\",\n  \"userId\": {{guest2Id}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201\", function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) {",
+                  "pm.collectionVariables.set(\"adminAppointmentId\", String(pm.response.json().id));",
+                  "pm.test(\"Generated ID is positive\", function () { pm.expect(pm.response.json().id).to.be.a(\"number\").and.above(0); });",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected appointment fields and unchanged identity\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"adminAppointmentId\")));",
+                  "    pm.expect(saved.user.username).to.eql(pm.environment.get(\"guest2Username\"));",
+                  "    pm.expect(saved.user.id).to.eql(Number(pm.collectionVariables.get(\"guest2Id\")));",
+                  "    pm.expect(saved.service.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.appointmentDateTime).to.eql(pm.collectionVariables.get(\"bookingDay\") + \"T14:00:00\");",
+                  "    pm.expect(saved.notes).to.eql(\"Temporary collection booking\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B-10 Guest1 collection is private",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const rows = pm.response.json();",
+                  "pm.test(\"Collection contains exactly this owner's expected records\", function () { ",
+                  "    pm.expect(rows).to.be.an(\"array\");",
+                  "    rows.forEach(function (row) { pm.expect(row.user.username).to.eql(pm.environment.get(\"guest1Username\")); });",
+                  "    const initial = JSON.parse(pm.collectionVariables.get(\"initialAppointments\"));",
+                  "    const expected = initial.filter(function (row) { return row.user.username === pm.environment.get(\"guest1Username\"); }).map(function (row) { return row.id; });",
+                  "    expected.push(Number(pm.collectionVariables.get(\"guest1AppointmentId\")));",
+                  "    pm.expect(rows.map(function (row) { return row.id; }).sort(function (a,b) { return a-b; })).to.eql(expected.sort(function (a,b) { return a-b; })); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B-11 Guest2 collection is private",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest2Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest2Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const rows = pm.response.json();",
+                  "pm.test(\"Collection contains exactly this owner's expected records\", function () { ",
+                  "    pm.expect(rows).to.be.an(\"array\");",
+                  "    rows.forEach(function (row) { pm.expect(row.user.username).to.eql(pm.environment.get(\"guest2Username\")); });",
+                  "    const initial = JSON.parse(pm.collectionVariables.get(\"initialAppointments\"));",
+                  "    const expected = initial.filter(function (row) { return row.user.username === pm.environment.get(\"guest2Username\"); }).map(function (row) { return row.id; });",
+                  "    expected.push(Number(pm.collectionVariables.get(\"guest2AppointmentId\")));",
+                  "expected.push(Number(pm.collectionVariables.get(\"adminAppointmentId\")));",
+                  "    pm.expect(rows.map(function (row) { return row.id; }).sort(function (a,b) { return a-b; })).to.eql(expected.sort(function (a,b) { return a-b; })); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "B-12 Admin collection contains all records",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "pm.test(\"Exact admin collection IDs\", function () { ",
+                  "    const expected = JSON.parse(pm.collectionVariables.get(\"initialAppointments\")).map(function (row) { return row.id; });",
+                  "    [\"guest1AppointmentId\",\"guest2AppointmentId\",\"adminAppointmentId\"].forEach(function (key) { expected.push(Number(pm.collectionVariables.get(key))); });",
+                  "    pm.expect(pm.response.json().map(function (row) { return row.id; }).sort(function (x,y) { return x-y; })).to.eql(expected.sort(function (x,y) { return x-y; })); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 - Roles and Ownership",
+      "item": [
+        {
+          "name": "SEC-01 Guest cannot create a service",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{runTag}} Forbidden\",\n  \"description\": \"Temporary collection service\",\n  \"price\": 20,\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403\", function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-02 Guest cannot update a service",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{serviceId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{runTag}} Forbidden\",\n  \"description\": \"Temporary collection service\",\n  \"price\": 99,\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403\", function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-03 Guest cannot delete a service",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{serviceId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403\", function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-04 Rejected service writes changed nothing",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{serviceId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected service fields\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.name).to.eql(pm.collectionVariables.get(\"runTag\") + \" Main\");",
+                  "    pm.expect(saved.price).to.eql(20);",
+                  "    pm.expect(saved.active).to.eql(true);",
+                  "    pm.expect(saved.description).to.eql(\"Temporary collection service\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-05 Guest1 cannot read Guest2 booking",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest2AppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403\", function () { pm.response.to.have.status(403); });",
+                  "if (pm.response.code === 403) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"This appointment belongs to another customer\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-06 Guest1 cannot update Guest2 booking",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest2AppointmentId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T13:00:00\",\n  \"notes\": \"Forbidden change\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403\", function () { pm.response.to.have.status(403); });",
+                  "if (pm.response.code === 403) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"This appointment belongs to another customer\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-07 Guest1 cannot delete Guest2 booking",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest2AppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403\", function () { pm.response.to.have.status(403); });",
+                  "if (pm.response.code === 403) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"This appointment belongs to another customer\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-08 Guest2 can read own unchanged booking after rejected writes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest2Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest2Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest2AppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected appointment fields and unchanged identity\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"guest2AppointmentId\")));",
+                  "    pm.expect(saved.user.username).to.eql(pm.environment.get(\"guest2Username\"));",
+                  "    pm.expect(saved.user.id).to.eql(Number(pm.collectionVariables.get(\"guest2Id\")));",
+                  "    pm.expect(saved.service.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.appointmentDateTime).to.eql(pm.collectionVariables.get(\"bookingDay\") + \"T12:00:00\");",
+                  "    pm.expect(saved.notes).to.eql(\"Temporary collection booking\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-09 Guest cannot create for another owner",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T13:00:00\",\n  \"notes\": \"Forbidden owner\",\n  \"userId\": {{guest2Id}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Guests must omit userId; the authenticated account owns the appointment\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-10 Guest cannot transfer appointment ownership",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest1AppointmentId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T13:00:00\",\n  \"notes\": \"Forbidden owner\",\n  \"userId\": {{guest2Id}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Omit userId when updating; an appointment's owner cannot change\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-11 Admin verifies owner and booking unchanged",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest1AppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected appointment fields and unchanged identity\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"guest1AppointmentId\")));",
+                  "    pm.expect(saved.user.username).to.eql(pm.environment.get(\"guest1Username\"));",
+                  "    pm.expect(saved.user.id).to.eql(Number(pm.collectionVariables.get(\"guest1Id\")));",
+                  "    pm.expect(saved.service.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.appointmentDateTime).to.eql(pm.collectionVariables.get(\"bookingDay\") + \"T10:00:00\");",
+                  "    pm.expect(saved.notes).to.eql(\"Temporary collection booking\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-12 Admin updates another owner booking",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest2AppointmentId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T13:00:00\",\n  \"notes\": \"Admin updated booking\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected appointment fields and unchanged identity\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"guest2AppointmentId\")));",
+                  "    pm.expect(saved.user.username).to.eql(pm.environment.get(\"guest2Username\"));",
+                  "    pm.expect(saved.user.id).to.eql(Number(pm.collectionVariables.get(\"guest2Id\")));",
+                  "    pm.expect(saved.service.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.appointmentDateTime).to.eql(pm.collectionVariables.get(\"bookingDay\") + \"T13:00:00\");",
+                  "    pm.expect(saved.notes).to.eql(\"Admin updated booking\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-13 Guest verifies admin update persisted",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest2Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest2Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest2AppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected appointment fields and unchanged identity\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"guest2AppointmentId\")));",
+                  "    pm.expect(saved.user.username).to.eql(pm.environment.get(\"guest2Username\"));",
+                  "    pm.expect(saved.user.id).to.eql(Number(pm.collectionVariables.get(\"guest2Id\")));",
+                  "    pm.expect(saved.service.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.appointmentDateTime).to.eql(pm.collectionVariables.get(\"bookingDay\") + \"T13:00:00\");",
+                  "    pm.expect(saved.notes).to.eql(\"Admin updated booking\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-14 Admin deletes another owner booking",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{adminAppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 204\", function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-15 Admin-deleted booking returns 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{adminAppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404\", function () { pm.response.to.have.status(404); });",
+                  "if (pm.response.code === 404) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Appointment not found\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEC-16 Query parameters cannot select another owner",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments?userId={{guest2Id}}&username={{guest2Username}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const rows = pm.response.json();",
+                  "pm.test(\"Collection contains exactly this owner's expected records\", function () { ",
+                  "    pm.expect(rows).to.be.an(\"array\");",
+                  "    rows.forEach(function (row) { pm.expect(row.user.username).to.eql(pm.environment.get(\"guest1Username\")); });",
+                  "    const initial = JSON.parse(pm.collectionVariables.get(\"initialAppointments\"));",
+                  "    const expected = initial.filter(function (row) { return row.user.username === pm.environment.get(\"guest1Username\"); }).map(function (row) { return row.id; });",
+                  "    expected.push(Number(pm.collectionVariables.get(\"guest1AppointmentId\")));",
+                  "    pm.expect(rows.map(function (row) { return row.id; }).sort(function (a,b) { return a-b; })).to.eql(expected.sort(function (a,b) { return a-b; })); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 - Filtering and Validation",
+      "item": [
+        {
+          "name": "VAL-01 Active filter matches active service",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services?active=true"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "pm.test(\"All matches are active and include fixture\", function () { const rows = pm.response.json(); pm.expect(rows).to.be.an(\"array\"); rows.forEach(function (row) { pm.expect(row.active).to.eql(true); }); pm.expect(rows.map(function (row) { return row.id; })).to.include(Number(pm.collectionVariables.get(\"serviceId\"))); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-02 Nonmatching inactive filter returns empty array",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services?active=false"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "pm.test(\"Empty collection is []\", function () { pm.expect(pm.response.json()).to.eql([]); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-03 Create inactive service fixture",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{runTag}} Inactive\",\n  \"description\": \"Temporary collection service\",\n  \"price\": 21,\n  \"active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201\", function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) {",
+                  "pm.collectionVariables.set(\"inactiveServiceId\", String(pm.response.json().id));",
+                  "pm.test(\"Generated ID is positive\", function () { pm.expect(pm.response.json().id).to.be.a(\"number\").and.above(0); });",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected service fields\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"inactiveServiceId\")));",
+                  "    pm.expect(saved.name).to.eql(pm.collectionVariables.get(\"runTag\") + \" Inactive\");",
+                  "    pm.expect(saved.price).to.eql(21);",
+                  "    pm.expect(saved.active).to.eql(false);",
+                  "    pm.expect(saved.description).to.eql(\"Temporary collection service\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-04 Inactive filter matches only inactive services",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services?active=false"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "pm.test(\"Matching inactive fixture; active fixture excluded\", function () { const rows = pm.response.json(); pm.expect(rows).to.be.an(\"array\"); rows.forEach(function (row) { pm.expect(row.active).to.eql(false); }); const ids = rows.map(function (row) { return row.id; }); pm.expect(ids).to.include(Number(pm.collectionVariables.get(\"inactiveServiceId\"))); pm.expect(ids).not.to.include(Number(pm.collectionVariables.get(\"serviceId\"))); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-05 Reject nonpositive service price",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{runTag}} Bad price\",\n  \"description\": \"Temporary collection service\",\n  \"price\": 0,\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Price must be between 0.01 and 999999.99 euros, with at most two decimal places\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-06 Reject invalid service update",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{serviceId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{runTag}} Bad update\",\n  \"description\": \"Temporary collection service\",\n  \"price\": -1,\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Price must be between 0.01 and 999999.99 euros, with at most two decimal places\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-07 Invalid update preserves service fields",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{serviceId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected service fields\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.name).to.eql(pm.collectionVariables.get(\"runTag\") + \" Main\");",
+                  "    pm.expect(saved.price).to.eql(20);",
+                  "    pm.expect(saved.active).to.eql(true);",
+                  "    pm.expect(saved.description).to.eql(\"Temporary collection service\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-08 Reject past appointment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"2000-01-01T10:00:00\",\n  \"notes\": \"Past test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"New or rescheduled appointments must be in the future\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-09 Reject start at closing time",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T18:00:00\",\n  \"notes\": \"Temporary collection booking\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Opening hours are 09:00 to 18:00 daily; last appointment starts at 17:00\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-10 Reject partial-hour start",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T10:30:00\",\n  \"notes\": \"Temporary collection booking\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Appointments must start on a whole hour and last one hour\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-11 Reject duplicate reservation by another customer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest2Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest2Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T10:00:00\",\n  \"notes\": \"Temporary collection booking\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"This appointment slot is already booked\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-12 Reject rescheduling into occupied slot",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest1AppointmentId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T13:00:00\",\n  \"notes\": \"Invalid reschedule\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"This appointment slot is already booked\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-13 Rejected reschedule leaves booking unchanged",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest1AppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected appointment fields and unchanged identity\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"guest1AppointmentId\")));",
+                  "    pm.expect(saved.user.username).to.eql(pm.environment.get(\"guest1Username\"));",
+                  "    pm.expect(saved.user.id).to.eql(Number(pm.collectionVariables.get(\"guest1Id\")));",
+                  "    pm.expect(saved.service.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.appointmentDateTime).to.eql(pm.collectionVariables.get(\"bookingDay\") + \"T10:00:00\");",
+                  "    pm.expect(saved.notes).to.eql(\"Temporary collection booking\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-14 Reject inactive service booking",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{inactiveServiceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T15:00:00\",\n  \"notes\": \"Inactive test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"This service is inactive and cannot accept new bookings\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-15 Reject deleting a referenced service",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{serviceId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Service has appointments and cannot be deleted\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-16 Rejected deletion preserves service",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{serviceId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected service fields\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.name).to.eql(pm.collectionVariables.get(\"runTag\") + \" Main\");",
+                  "    pm.expect(saved.price).to.eql(20);",
+                  "    pm.expect(saved.active).to.eql(true);",
+                  "    pm.expect(saved.description).to.eql(\"Temporary collection service\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-17 Rejected parent deletion preserves appointment",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest1AppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "const saved = pm.response.json();",
+                  "pm.test(\"Expected appointment fields and unchanged identity\", function () { ",
+                  "    pm.expect(saved.id).to.eql(Number(pm.collectionVariables.get(\"guest1AppointmentId\")));",
+                  "    pm.expect(saved.user.username).to.eql(pm.environment.get(\"guest1Username\"));",
+                  "    pm.expect(saved.user.id).to.eql(Number(pm.collectionVariables.get(\"guest1Id\")));",
+                  "    pm.expect(saved.service.id).to.eql(Number(pm.collectionVariables.get(\"serviceId\")));",
+                  "    pm.expect(saved.appointmentDateTime).to.eql(pm.collectionVariables.get(\"bookingDay\") + \"T10:00:00\");",
+                  "    pm.expect(saved.notes).to.eql(\"Temporary collection booking\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-18 Reject appointment ID substitution",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest1AppointmentId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T15:00:00\",\n  \"notes\": \"Forged ID\",\n  \"id\": {{guest2AppointmentId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Do not supply an ID in the request body\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-19 Reject service ID substitution",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{serviceId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{runTag}} Forged ID\",\n  \"description\": \"Temporary collection service\",\n  \"price\": 20,\n  \"active\": true,\n  \"id\": {{inactiveServiceId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Do not supply an ID in the request body\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-20 Updating missing appointment never inserts",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{crudAppointmentId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": {{serviceId}},\n  \"appointmentDateTime\": \"{{bookingDay}}T15:00:00\",\n  \"notes\": \"Temporary collection booking\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404\", function () { pm.response.to.have.status(404); });",
+                  "if (pm.response.code === 404) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Appointment not found\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-21 Updating missing service never inserts",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{crudServiceId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{runTag}} Main\",\n  \"description\": \"Temporary collection service\",\n  \"price\": 20,\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404\", function () { pm.response.to.have.status(404); });",
+                  "if (pm.response.code === 404) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Service not found\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VAL-22 Missing JSON body is rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () { pm.response.to.have.status(400); });",
+                  "if (pm.response.code === 400) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Invalid JSON request body\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 - Cleanup",
+      "item": [
+        {
+          "name": "CLEAN-01 Guest1 deletes temporary booking",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest1AppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 204\", function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CLEAN-02 Guest1 temporary booking is gone",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest1AppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404\", function () { pm.response.to.have.status(404); });",
+                  "if (pm.response.code === 404) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Appointment not found\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CLEAN-03 Admin deletes Guest2 temporary booking",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest2AppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 204\", function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CLEAN-04 Guest2 temporary booking is gone",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest2Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest2Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments/{{guest2AppointmentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404\", function () { pm.response.to.have.status(404); });",
+                  "if (pm.response.code === 404) {",
+                  "pm.test(\"Clear error explanation\", function () { pm.expect(pm.response.json().message).to.eql(\"Appointment not found\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CLEAN-05 Delete inactive service fixture",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{inactiveServiceId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 204\", function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CLEAN-06 Delete now-unreferenced active service fixture",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services/{{serviceId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 204\", function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CLEAN-07 Original services are unchanged",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "pm.test(\"Exact original services restored\", function () { const rows = pm.response.json().sort(function (a,b) { return a.id-b.id; }); pm.expect(rows).to.deep.eql(JSON.parse(pm.collectionVariables.get(\"initialServices\"))); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CLEAN-08 Original appointments are unchanged",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/appointments"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "pm.test(\"Exact original appointments restored\", function () { const rows = pm.response.json().sort(function (a,b) { return a.id-b.id; }); pm.expect(rows).to.deep.eql(JSON.parse(pm.collectionVariables.get(\"initialAppointments\"))); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CLEAN-09 Inactive filter is empty again",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{guest1Username}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{guest1Password}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/api/services?active=false"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) {",
+                  "pm.test(\"Cleanup leaves no inactive fixtures\", function () { pm.expect(pm.response.json()).to.eql([]); });",
+                  "pm.collectionVariables.unset(\"runTag\");",
+                  "pm.collectionVariables.unset(\"bookingDay\");",
+                  "pm.collectionVariables.unset(\"guest1Id\");",
+                  "pm.collectionVariables.unset(\"guest2Id\");",
+                  "pm.collectionVariables.unset(\"initialServices\");",
+                  "pm.collectionVariables.unset(\"initialAppointments\");",
+                  "pm.collectionVariables.unset(\"crudServiceId\");",
+                  "pm.collectionVariables.unset(\"serviceId\");",
+                  "pm.collectionVariables.unset(\"inactiveServiceId\");",
+                  "pm.collectionVariables.unset(\"crudAppointmentId\");",
+                  "pm.collectionVariables.unset(\"guest1AppointmentId\");",
+                  "pm.collectionVariables.unset(\"guest2AppointmentId\");",
+                  "pm.collectionVariables.unset(\"adminAppointmentId\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "runTag",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "bookingDay",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "guest1Id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "guest2Id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "initialServices",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "initialAppointments",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "crudServiceId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "serviceId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "inactiveServiceId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "crudAppointmentId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "guest1AppointmentId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "guest2AppointmentId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adminAppointmentId",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

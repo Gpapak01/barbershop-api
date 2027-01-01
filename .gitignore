@@ -1,0 +1,12 @@
+/target/
+/.idea/
+/.vscode/
+*.iml
+*.class
+*.log
+.env
+.env.*
+/application-local.properties
+/application-local.yml
+/application-local.yaml
+/postman/*-results.json
